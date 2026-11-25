@@ -1,0 +1,13 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Rodar Painel de Chamados (localhost:8000)",
+      "type": "shell",
+      "command": "php -S localhost:8000 -t public",
+      "isBackground": true,
+      "problemMatcher": [],
+      "group": { "kind": "build", "isDefault": true }
+    }
+  ]
+}

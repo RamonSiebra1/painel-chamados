@@ -1,0 +1,17 @@
+# Painel de Chamados — Hostinger (Apache/LiteSpeed)
+# Encaminha tudo para a pasta /public e bloqueia o acesso às pastas internas.
+Options -Indexes
+RewriteEngine On
+
+# Força HTTPS (ative depois que o SSL do subdomínio estiver ativo no hPanel)
+# RewriteCond %{HTTPS} !=on
+# RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+# Bloqueia pastas e arquivos internos
+RewriteRule ^(app|config|sql|storage|\.git|\.vscode)(/|$) - [F,L]
+RewriteRule (^|/)\.(?!well-known) - [F,L]
+RewriteRule \.(md|sql|lock|log|sqlite)$ - [F,L]
+
+# Tudo vai para public/
+RewriteRule ^public/ - [L]
+RewriteRule ^(.*)$ public/$1 [L]

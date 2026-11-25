@@ -1,0 +1,15 @@
+# Configuração com senhas (nunca vai para o Git)
+config/config.php
+
+# Dados locais
+storage/*.sqlite
+storage/*.sqlite-*
+storage/installed.lock
+storage/uploads/*
+!storage/uploads/.gitkeep
+storage/logs/*
+!storage/logs/.gitkeep
+
+# Sistema
+.DS_Store
+Thumbs.db

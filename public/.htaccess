@@ -1,0 +1,8 @@
+Options -Indexes
+DirectoryIndex index.php
+# Impede que as regras da raiz sejam reaplicadas aqui (evita loop)
+RewriteEngine On
+<IfModule mod_php.c>
+  php_value upload_max_filesize 25M
+  php_value post_max_size 60M
+</IfModule>
