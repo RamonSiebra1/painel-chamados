@@ -10,7 +10,7 @@ Feito em **PHP 8 + MySQL**, sem frameworks nem dependências externas, para roda
 
 | Área | Recursos |
 |---|---|
-| **Login** | Tela de login, bloqueio após várias tentativas erradas, troca de senha obrigatória no primeiro acesso (opcional) |
+| **Login** | Tela de login, bloqueio após várias tentativas erradas, troca de senha no primeiro acesso, **"Esqueci minha senha"** por e-mail, sessão que expira após 2 h sem uso |
 | **Usuários** | O administrador cria, edita e desativa usuários, redefine senhas, define perfil e setor |
 | **Perfis** | Administrador · Gestor · Solicitante · Desenvolvedor (Baliza) |
 | **Participantes** | Dentro de cada chamado, o gestor ou o admin adiciona **coautores** (conversam, anexam e homologam) e **expectadores** (só acompanham) |
@@ -22,7 +22,10 @@ Feito em **PHP 8 + MySQL**, sem frameworks nem dependências externas, para roda
 | **Aprovação** | Aprovar ou recusar orçamento e homologação. A recusa exige descrição e devolve o chamado para desenvolvimento |
 | **Tempo de resposta** | Relógio em **horas corridas**, que passa a ser exibido em dias. Só conta enquanto o chamado está **com a Baliza** e pausa quando aguarda a Russi. Tem meta por prioridade, configurável |
 | **Conversa** | Histórico em formato de chat, com anexos (prints, XML, PDF…) |
-| **E-mails** | Todos os envolvidos recebem aviso a cada etapa. O admin liga e desliga os avisos com um botão de alternância |
+| **E-mails** | Todos os envolvidos recebem aviso a cada etapa, enviados por uma fila (a tela não trava). O admin liga e desliga os avisos com um botão de alternância |
+| **Avisos no sistema** | Sininho no topo com os avisos não lidos de cada usuário |
+| **Aguardando o solicitante** | A Baliza pede uma informação e o relógio dela pausa. O chamado volta sozinho quando a Russi responde |
+| **Satisfação** | Ao concluir, o solicitante avalia o atendimento de 1 a 5. A média aparece no relatório |
 | **Painel** | Indicadores, fila prioritária e gráficos por status, prioridade e setor |
 | **Lista** | Ordenada por prioridade e data limite, com filtros (status, prioridade, setor, tipo, cobrança, responsável, atrasados) |
 | **Relatório mensal** | Orçamentos aprovados (R$ e horas) para conferir a fatura, chamados concluídos e tempo médio. Exporta para Excel (CSV) e imprime em PDF |

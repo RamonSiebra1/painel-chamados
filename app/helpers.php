@@ -164,7 +164,7 @@ function fmt_moeda($v): string
     if ($v === null || $v === '') {
         return '—';
     }
-    return 'R$ ' . number_format((float)$v, 2, ',', '.');
+    return 'R$' . "\u{00A0}" . number_format((float)$v, 2, ',', '.');
 }
 
 function fmt_horas($v): string
@@ -239,4 +239,44 @@ function logo_url(): ?string
         }
     }
     return null;
+}
+
+/**
+ * Linha de CSV protegida contra injeção de fórmulas (Excel/Sheets):
+ * textos que começam com = + - @ TAB ou CR ganham um apóstrofo na frente.
+ * Números (ex.: -5000,00) não são alterados.
+ */
+function csv_linha($arquivo, array $campos): void
+{
+    foreach ($campos as &$v) {
+        $v = (string)($v ?? '');
+        if ($v !== '' && preg_match('/^[=+\-@\t\r]/', $v) && !is_numeric(str_replace(['.', ','], ['', '.'], $v))) {
+            $v = "'" . $v;
+        }
+    }
+    unset($v);
+    fputcsv($arquivo, $campos, ';');
+}
+
+/**
+ * Confere, pelo endereço público, se as pastas internas estão bloqueadas.
+ * Cada endereço deve responder 403 ou 404; 200 significa que está exposto.
+ * @return array<int, array{caminho:string, codigo:int, ok:bool}>
+ */
+function verificar_protecao_pastas(): array
+{
+    $caminhos = ['config/config.example.php', 'storage/logs/.gitkeep', 'storage/.htaccess', 'sql/schema_mysql.sql', 'app/db.php', '.git/HEAD', 'README.md'];
+    $ctx = stream_context_create(['http' => ['method' => 'GET', 'timeout' => 6, 'ignore_errors' => true, 'follow_location' => 0],
+                                  'ssl' => ['verify_peer' => true, 'verify_peer_name' => true]]);
+    $res = [];
+    foreach ($caminhos as $c) {
+        $codigo = 0;
+        $http_response_header = [];
+        @file_get_contents(url_abs($c), false, $ctx);
+        if (!empty($http_response_header[0]) && preg_match('/\s(\d{3})\s?/', $http_response_header[0], $m)) {
+            $codigo = (int)$m[1];
+        }
+        $res[] = ['caminho' => '/' . $c, 'codigo' => $codigo, 'ok' => in_array($codigo, [301, 302, 403, 404], true)];
+    }
+    return $res;
 }

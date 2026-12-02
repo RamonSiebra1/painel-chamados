@@ -13,3 +13,5 @@ storage/logs/*
 # Sistema
 .DS_Store
 Thumbs.db
+storage/sessions/*
+!storage/sessions/.gitkeep

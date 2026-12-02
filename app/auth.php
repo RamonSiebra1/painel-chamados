@@ -16,15 +16,48 @@ function usuario_atual(): ?array
     }
     $u = null;
     $id = (int)($_SESSION['uid'] ?? 0);
-    if ($id > 0) {
-        $row = q_one('SELECT u.*, s.nome AS setor_nome FROM usuarios u LEFT JOIN setores s ON s.id = u.setor_id WHERE u.id = :id', ['id' => $id]);
-        if ($row && (int)$row['ativo'] === 1) {
-            $u = $row;
-        } else {
-            unset($_SESSION['uid']);
-        }
+    if ($id <= 0) {
+        return null;
     }
-    return $u;
+    $agora = time();
+    // Validade da sessão: inatividade e tempo máximo
+    if ($agora - (int)($_SESSION['ultimo'] ?? 0) > SESSAO_INATIVIDADE || $agora - (int)($_SESSION['inicio'] ?? 0) > SESSAO_MAXIMA) {
+        encerrar_sessao('Sua sessão expirou. Entre novamente.');
+        return null;
+    }
+    $row = q_one('SELECT u.*, s.nome AS setor_nome FROM usuarios u LEFT JOIN setores s ON s.id = u.setor_id WHERE u.id = :id', ['id' => $id]);
+    if (!$row || (int)$row['ativo'] !== 1) {
+        encerrar_sessao();
+        return null;
+    }
+    // Senha trocada em outro lugar: as demais sessões deixam de valer
+    if ((int)($row['sessao_versao'] ?? 0) !== (int)($_SESSION['sv'] ?? 0)) {
+        encerrar_sessao('Sua senha foi alterada. Entre novamente.');
+        return null;
+    }
+    $_SESSION['ultimo'] = $agora;
+    return $u = $row;
+}
+
+/** Encerra a sessão atual (mantém uma sessão nova e vazia para a mensagem) */
+function encerrar_sessao(?string $aviso = null): void
+{
+    $_SESSION = [];
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_regenerate_id(true);
+    }
+    if ($aviso) {
+        flash('aviso', $aviso);
+    }
+}
+
+/** Invalida as outras sessões do usuário (troca/redefinição de senha) */
+function renovar_versao_sessao(int $uid): void
+{
+    q('UPDATE usuarios SET sessao_versao = sessao_versao + 1 WHERE id = :i', ['i' => $uid]);
+    if ((int)($_SESSION['uid'] ?? 0) === $uid) {
+        $_SESSION['sv'] = (int)q_val('SELECT sessao_versao FROM usuarios WHERE id = :i', ['i' => $uid]);
+    }
 }
 
 function exigir_login(): array
@@ -32,6 +65,7 @@ function exigir_login(): array
     if (!db_instalado()) {
         redirect('install.php');
     }
+    migrar_banco();
     $u = usuario_atual();
     if (!$u) {
         $_SESSION['voltar'] = $_SERVER['REQUEST_URI'] ?? '';
@@ -106,6 +140,8 @@ function tentar_login(string $email, string $senha)
     }
     session_regenerate_id(true);
     $_SESSION['uid'] = (int)$u['id'];
+    $_SESSION['sv'] = (int)($u['sessao_versao'] ?? 0);
+    $_SESSION['inicio'] = $_SESSION['ultimo'] = time();
     q('DELETE FROM login_tentativas WHERE ip = :ip', ['ip' => $ip]);
     q_update('usuarios', (int)$u['id'], ['ultimo_login' => agora()]);
     if (password_needs_rehash($u['senha_hash'], PASSWORD_DEFAULT)) {

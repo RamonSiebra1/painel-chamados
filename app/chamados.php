@@ -20,6 +20,7 @@ const SLA_PADRAO = [1 => 24, 2 => 72, 3 => 168, 4 => 360];
 const STATUS = [
     'aberto'               => ['nome' => 'Aberto',                      'com' => 'baliza', 'final' => false],
     'em_analise'           => ['nome' => 'Em análise',                  'com' => 'baliza', 'final' => false],
+    'aguardando_solicitante' => ['nome' => 'Aguardando o solicitante',   'com' => 'russi',  'final' => false],
     'aguardando_aprovacao' => ['nome' => 'Aguardando aprovação', 'com' => 'russi', 'final' => false],
     'em_desenvolvimento'   => ['nome' => 'Em desenvolvimento',          'com' => 'baliza', 'final' => false],
     'em_teste'             => ['nome' => 'Em teste / homologação',      'com' => 'russi',  'final' => false],
@@ -32,6 +33,22 @@ const STATUS_FINAIS = ['concluido', 'cancelado'];
 const COBRANCA = [
     'manutencao' => 'Coberto pela taxa de manutenção',
     'orcamento'  => 'Orçamento novo',
+    'misto'      => 'Manutenção + orçamento adicional',
+];
+
+const ORC_STATUS = [
+    'coberto'     => 'Coberto pela manutenção',
+    'pendente'    => 'Aguardando aprovação',
+    'aprovado'    => 'Aprovado',
+    'recusado'    => 'Recusado',
+    'substituido' => 'Substituído',
+    'cancelado'   => 'Cancelado com o chamado',
+];
+
+const ORC_MODALIDADE = [
+    'inicial'      => 'Inicial',
+    'acrescimo'    => 'Acréscimo',
+    'substituicao' => 'Substituição',
 ];
 
 function status_nome(?string $s): string
@@ -104,12 +121,12 @@ function atrasado(array $ch): bool
 
 /**
  * Cláusula WHERE com o que o usuário pode ver.
- * Admin e Desenvolvedor: tudo. Gestor: setores que gere + próprio setor.
+ * Admin, Gestor e Desenvolvedor: todos os setores.
  * Solicitante: próprio setor. Todos: chamados em que são coautores/expectadores.
  */
 function vis_where(array $u, array &$params, string $a = 'c'): string
 {
-    if (tem_perfil($u, 'admin', 'desenvolvedor')) {
+    if (tem_perfil($u, 'admin', 'desenvolvedor', 'gestor')) {
         return '1=1';
     }
     $params['vis_uid'] = (int)$u['id'];
@@ -143,7 +160,7 @@ function do_setor(array $u, array $ch): bool
 
 function pode_ver(array $u, array $ch): bool
 {
-    if (tem_perfil($u, 'admin', 'desenvolvedor')) {
+    if (tem_perfil($u, 'admin', 'desenvolvedor', 'gestor')) {
         return true;
     }
     if ((int)$ch['solicitante_id'] === (int)$u['id'] || do_setor($u, $ch)) {
@@ -155,7 +172,7 @@ function pode_ver(array $u, array $ch): bool
 /** Expectador que só enxerga por ter sido adicionado: apenas acompanha */
 function somente_expectador(array $u, array $ch): bool
 {
-    if (tem_perfil($u, 'admin', 'desenvolvedor') || (int)$ch['solicitante_id'] === (int)$u['id'] || do_setor($u, $ch)) {
+    if (tem_perfil($u, 'admin', 'desenvolvedor', 'gestor') || (int)$ch['solicitante_id'] === (int)$u['id'] || do_setor($u, $ch)) {
         return false;
     }
     return papel_participante($u, $ch) === 'expectador';
@@ -187,6 +204,12 @@ function pode_homologar(array $u, array $ch): bool
         return true;
     }
     return papel_participante($u, $ch) === 'coautor';
+}
+
+/** Chamados são abertos pela Russi; a equipe da Baliza (desenvolvedor) não abre */
+function pode_abrir_chamado(array $u): bool
+{
+    return !tem_perfil($u, 'desenvolvedor');
 }
 
 function pode_agir_como_dev(array $u): bool
@@ -280,6 +303,11 @@ function mudar_status(array $ch, string $novo, array $u, string $msg = '', array
     }
 
     q_update('chamados', (int)$ch['id'], $campos);
+    if ($novo === 'cancelado') {
+        // Orçamento que ainda aguardava aprovação deixa de valer junto com o chamado
+        q("UPDATE chamado_orcamentos SET status = 'cancelado' WHERE chamado_id = :c AND status = 'pendente'", ['c' => $ch['id']]);
+        recalcular_cobranca((int)$ch['id']);
+    }
     registrar_evento((int)$ch['id'], (int)$u['id'], 'status', $msg, $antigo, $novo);
     marcar_primeira_resposta($ch, $u);
 
@@ -288,11 +316,14 @@ function mudar_status(array $ch, string $novo, array $u, string $msg = '', array
     if ($msg !== '') {
         $corpo .= '<p style="background:#f9fafb;border-left:3px solid #9ca3af;padding:10px 14px;margin:12px 0">' . nl2br(e($msg)) . '</p>';
     }
+    if ($novo === 'concluido') {
+        $corpo .= '<p>Chamado concluído. O solicitante pode avaliar o atendimento da Baliza (nota de 1 a 5) na página do chamado.</p>';
+    }
     notificar($ch, 'Chamado #' . $ch['id'] . ' – ' . status_nome($novo), $corpo, $u, 'etapa');
 }
 
-/** E-mails de todos os envolvidos no chamado */
-function destinatarios(array $ch, ?int $excluirUid = null, bool $incluirTodosDevs = false): array
+/** Ids de todos os envolvidos no chamado (sem quem fez a ação) */
+function destinatarios_ids(array $ch, ?int $excluirUid = null, bool $incluirTodosDevs = false): array
 {
     $ids = [(int)$ch['solicitante_id']];
     if (!empty($ch['responsavel_id'])) {
@@ -324,23 +355,40 @@ function destinatarios(array $ch, ?int $excluirUid = null, bool $incluirTodosDev
         $ph[] = ':d' . $i;
         $p['d' . $i] = $id;
     }
-    return array_column(q_all('SELECT email FROM usuarios WHERE ativo = 1 AND id IN (' . implode(',', $ph) . ')', $p), 'email');
+    return array_map('intval', array_column(q_all('SELECT id FROM usuarios WHERE ativo = 1 AND id IN (' . implode(',', $ph) . ')', $p), 'id'));
+}
+
+function emails_dos_usuarios(array $ids): array
+{
+    if (!$ids) {
+        return [];
+    }
+    $ph = [];
+    $p = [];
+    foreach (array_values($ids) as $i => $id) {
+        $ph[] = ':e' . $i;
+        $p['e' . $i] = (int)$id;
+    }
+    return array_column(q_all('SELECT email FROM usuarios WHERE id IN (' . implode(',', $ph) . ')', $p), 'email');
 }
 
 /**
- * Notifica os envolvidos por e-mail (respeita os botões liga/desliga das Configurações).
+ * Avisa os envolvidos: aviso no sistema (sininho, sempre) e e-mail
+ * (respeita os botões liga/desliga das Configurações; vai pela fila).
  * $tipo: 'etapa' | 'comentario' | 'novo'
  */
 function notificar(array $ch, string $assunto, string $corpoHtml, array $ator, string $tipo = 'etapa'): void
 {
+    $ids = destinatarios_ids($ch, (int)$ator['id'], $tipo === 'novo');
+    if (!$ids) {
+        return;
+    }
+    criar_avisos($ids, (int)$ch['id'], $assunto, $ator['nome'] . ': ' . texto_do_html($corpoHtml));
+
     if (setting('email_ativo', '1') !== '1') {
         return;
     }
     if ($tipo === 'comentario' && setting('email_comentarios', '1') !== '1') {
-        return;
-    }
-    $dest = destinatarios($ch, (int)$ator['id'], $tipo === 'novo');
-    if (!$dest) {
         return;
     }
     $resumo = '<table cellpadding="0" cellspacing="0" style="font-size:13px;color:#4b5563;margin:0 0 14px">'
@@ -351,7 +399,7 @@ function notificar(array $ch, string $assunto, string $corpoHtml, array $ator, s
         . '<tr><td style="padding:2px 12px 2px 0">Por</td><td>' . e($ator['nome']) . '</td></tr>'
         . '</table>';
     $html = Mailer::modelo($assunto, $resumo . $corpoHtml, url_abs('chamado.php?id=' . (int)$ch['id']));
-    Mailer::enviar($dest, $assunto, $html);
+    enfileirar_email(emails_dos_usuarios($ids), $assunto, $html);
 }
 
 /* ---------- Anexos ---------- */
@@ -419,4 +467,369 @@ function salvar_anexos(int $chId, ?int $eventoId, int $uid, string $campo = 'ane
         $ok++;
     }
     return [$ok, $erros];
+}
+
+/* ============================================================
+ * HISTÓRICO DE ORÇAMENTO / COBRANÇA
+ * Cada classificação da Baliza vira um lançamento em chamado_orcamentos.
+ * "Vigentes" = lançamentos que valem hoje (coberto pela manutenção ou orçamento aprovado).
+ * Um novo lançamento pode ser ACRÉSCIMO (soma aos vigentes) ou SUBSTITUIÇÃO (passa a valer no lugar deles).
+ * ============================================================ */
+
+function orcamentos(int $chId): array
+{
+    return q_all(
+        'SELECT o.*, uc.nome AS criado_nome, ud.nome AS decidido_nome
+           FROM chamado_orcamentos o
+      LEFT JOIN usuarios uc ON uc.id = o.criado_por
+      LEFT JOIN usuarios ud ON ud.id = o.decidido_por
+          WHERE o.chamado_id = :c ORDER BY o.id',
+        ['c' => $chId]
+    );
+}
+
+function orcamentos_vigentes(int $chId): array
+{
+    return q_all("SELECT * FROM chamado_orcamentos WHERE chamado_id = :c AND status IN ('coberto','aprovado') ORDER BY id", ['c' => $chId]);
+}
+
+function orcamento_pendente(int $chId): ?array
+{
+    return q_one("SELECT * FROM chamado_orcamentos WHERE chamado_id = :c AND status = 'pendente' ORDER BY id DESC", ['c' => $chId]);
+}
+
+/** @return array{manutencao:bool, valor:float, horas:float, qtd:int} */
+function resumo_vigente(array $vigentes): array
+{
+    $r = ['manutencao' => false, 'valor' => 0.0, 'horas' => 0.0, 'qtd' => 0];
+    foreach ($vigentes as $o) {
+        if ($o['tipo'] === 'manutencao') {
+            $r['manutencao'] = true;
+        } else {
+            $r['valor'] += (float)$o['valor'];
+            $r['horas'] += (float)$o['horas'];
+            $r['qtd']++;
+        }
+    }
+    return $r;
+}
+
+function descrever_vigente(array $r): string
+{
+    $p = [];
+    if ($r['manutencao']) {
+        $p[] = 'coberto pela manutenção';
+    }
+    if ($r['qtd'] > 0) {
+        $p[] = fmt_moeda($r['valor']) . ' (' . fmt_horas($r['horas']) . ')';
+    }
+    return $p ? implode(' + ', $p) : 'nada aprovado';
+}
+
+/** Recalcula o resumo de cobrança gravado no chamado (usado em listas, painel e relatórios) */
+function recalcular_cobranca(int $chId): void
+{
+    $vig = orcamentos_vigentes($chId);
+    $r = resumo_vigente($vig);
+    $pend = orcamento_pendente($chId);
+    $ultimoOrc = q_one("SELECT * FROM chamado_orcamentos WHERE chamado_id = :c AND tipo = 'orcamento' ORDER BY id DESC", ['c' => $chId]);
+    $ultimaDecisao = q_one("SELECT * FROM chamado_orcamentos WHERE chamado_id = :c AND tipo = 'orcamento' AND decidido_em IS NOT NULL ORDER BY decidido_em DESC, id DESC", ['c' => $chId]);
+
+    if ($r['manutencao'] && $r['qtd'] > 0) {
+        $cob = 'misto';
+    } elseif ($r['manutencao']) {
+        $cob = 'manutencao';
+    } elseif ($r['qtd'] > 0 || $pend) {
+        $cob = 'orcamento';
+    } else {
+        $cob = null;
+    }
+    if ($pend) {
+        $st = 'pendente';
+    } elseif ($r['qtd'] > 0) {
+        $st = 'aprovado';
+    } elseif ($ultimoOrc && $ultimoOrc['status'] === 'recusado') {
+        $st = 'recusado';
+    } else {
+        $st = null;
+    }
+    $prazo = null;
+    foreach (array_merge($vig, $pend ? [$pend] : []) as $o) {
+        if (!empty($o['prazo']) && ($prazo === null || $o['prazo'] > $prazo)) {
+            $prazo = $o['prazo'];
+        }
+    }
+    q_update('chamados', $chId, [
+        'cobranca'           => $cob,
+        'orc_valor'          => $r['qtd'] > 0 ? $r['valor'] : null,
+        'orc_horas'          => $r['qtd'] > 0 ? $r['horas'] : null,
+        'orc_prazo'          => $prazo,
+        'orc_status'         => $st,
+        'orc_pendente_valor' => $pend ? $pend['valor'] : null,
+        'orc_justificativa'  => $ultimaDecisao['justificativa'] ?? null,
+        'orc_decidido_por'   => $ultimaDecisao['decidido_por'] ?? null,
+        'orc_decidido_em'    => $ultimaDecisao['decidido_em'] ?? null,
+    ]);
+}
+
+/**
+ * Coloca em vigor uma SUBSTITUIÇÃO: os lançamentos vigentes passam a "substituído".
+ * Retorna a soma dos valores substituídos (para calcular o impacto líquido).
+ */
+function aplicar_substituicao(int $chId, int $novoId): float
+{
+    $soma = 0.0;
+    $ag = agora();
+    foreach (orcamentos_vigentes($chId) as $o) {
+        if ((int)$o['id'] === $novoId) {
+            continue;
+        }
+        $soma += (float)$o['valor'];
+        q_update('chamado_orcamentos', (int)$o['id'], ['status' => 'substituido', 'substituido_por' => $novoId, 'substituido_em' => $ag]);
+    }
+    q_update('chamado_orcamentos', $novoId, ['valor_substituido' => $soma]);
+    return $soma;
+}
+
+/** Texto que explica o efeito de um lançamento sobre o que está vigente */
+function efeito_lancamento(string $tipo, string $modalidade, float $valor, array $vigente): string
+{
+    $atual = descrever_vigente($vigente);
+    if ($tipo === 'manutencao') {
+        if ($modalidade === 'substituicao') {
+            return 'Substitui o que estava valendo (' . $atual . '). Passa a ser coberto só pela manutenção'
+                . ($vigente['valor'] > 0 ? ' – redução de ' . fmt_moeda($vigente['valor']) . '.' : '.');
+        }
+        if ($modalidade === 'acrescimo') {
+            return 'Acréscimo coberto pela manutenção, sem custo extra. Continua valendo: ' . $atual . '.';
+        }
+        return 'Coberto pela taxa de manutenção, sem custo extra.';
+    }
+    if ($modalidade === 'acrescimo') {
+        return 'Acréscimo de ' . fmt_moeda($valor) . ' ao que já vale (' . $atual . '). Total de orçamento passa a ' . fmt_moeda($vigente['valor'] + $valor) . '.';
+    }
+    if ($modalidade === 'substituicao') {
+        $dif = $valor - $vigente['valor'];
+        return 'Substitui o que estava valendo (' . $atual . '). Total de orçamento passa a ' . fmt_moeda($valor)
+            . ' (diferença ' . ($dif >= 0 ? '+' : '−') . fmt_moeda(abs($dif)) . ')'
+            . ($vigente['manutencao'] ? ' e deixa de ser coberto pela manutenção.' : '.');
+    }
+    return '';
+}
+
+/** Lançamento de orçamento que o admin pode corrigir: o pendente ou, se não houver, o último aprovado */
+function orcamento_editavel(int $chId): ?array
+{
+    return orcamento_pendente($chId)
+        ?? q_one("SELECT * FROM chamado_orcamentos WHERE chamado_id = :c AND tipo = 'orcamento' AND status = 'aprovado' ORDER BY id DESC", ['c' => $chId]);
+}
+
+function orc_status_badge(string $s): string
+{
+    return '<span class="badge orc-' . e($s) . '">' . e(ORC_STATUS[$s] ?? $s) . '</span>';
+}
+
+function modalidade_badge(string $m): string
+{
+    return '<span class="badge mod-' . e($m) . '">' . e(ORC_MODALIDADE[$m] ?? $m) . '</span>';
+}
+
+/** Texto curto da cobrança para listas */
+function cobranca_curta(array $c): string
+{
+    $pend = !empty($c['orc_pendente_valor']) ? ' <small class="pendente-mini">+' . fmt_moeda($c['orc_pendente_valor']) . ' pendente</small>' : '';
+    switch ($c['cobranca']) {
+        case 'misto':
+            return 'Manut. + ' . fmt_moeda($c['orc_valor']) . $pend;
+        case 'manutencao':
+            return '<span class="muted">Manutenção</span>' . $pend;
+        case 'orcamento':
+            return ($c['orc_valor'] !== null ? fmt_moeda($c['orc_valor']) : '<span class="muted">—</span>') . $pend;
+    }
+    return $c['orc_status'] === 'recusado' ? '<span class="muted">Orç. recusado</span>' : '<span class="muted">—</span>';
+}
+
+/**
+ * Lançamentos de cobrança do período (orçamentos e manutenção), para painel e relatório.
+ * Aparecem TODOS (aprovados, recusados, pendentes, de chamados cancelados), mas só entram no
+ * FECHAMENTO os aprovados de chamados CONCLUÍDOS dentro do período.
+ * Linhas: lançamentos criados no período + todos os lançamentos dos chamados concluídos no período.
+ * impacto = valor − valor substituído (substituições descontam o anterior); horas_impacto idem.
+ * situacao: fechamento | a_faturar | concluido_fora | recusado | recusado_encerrado | pendente | cancelado
+ */
+function lancamentos_periodo(array $u, string $ini, string $fim, int $setor = 0): array
+{
+    $p = [];
+    $w = vis_where($u, $p);
+    if ($setor) {
+        $w .= ' AND c.setor_id = :ls';
+        $p['ls'] = $setor;
+    }
+    $rows = q_all(
+        "SELECT o.*, c.titulo, c.status AS chamado_status, c.concluido_em AS chamado_concluido_em,
+                s.nome AS setor_nome, ud.nome AS decidido_nome
+           FROM chamado_orcamentos o
+           JOIN chamados c ON c.id = o.chamado_id
+           JOIN setores s ON s.id = c.setor_id
+      LEFT JOIN usuarios ud ON ud.id = o.decidido_por
+          WHERE $w
+            AND (o.criado_em BETWEEN :li AND :lf
+                 OR (c.status = 'concluido' AND c.concluido_em BETWEEN :li2 AND :lf2))
+       ORDER BY c.id, o.id",
+        $p + ['li' => $ini, 'lf' => $fim, 'li2' => $ini, 'lf2' => $fim]
+    );
+    foreach ($rows as &$r) {
+        $horasSubst = 0.0;
+        if ($r['modalidade'] === 'substituicao') {
+            $horasSubst = (float)q_val("SELECT COALESCE(SUM(horas), 0) FROM chamado_orcamentos WHERE substituido_por = :i AND tipo = 'orcamento'", ['i' => $r['id']]);
+        }
+        $aprovado = $r['tipo'] === 'manutencao' || in_array($r['status'], ['aprovado', 'substituido'], true);
+        $r['impacto'] = $aprovado ? (float)$r['valor'] - (float)$r['valor_substituido'] : 0.0;
+        $r['horas_impacto'] = $aprovado ? (float)$r['horas'] - $horasSubst : 0.0;
+        if ($r['status'] === 'recusado') {
+            $r['situacao'] = $r['chamado_status'] === 'cancelado' ? 'recusado_encerrado' : 'recusado';
+        } elseif ($r['status'] === 'pendente') {
+            $r['situacao'] = 'pendente';
+        } elseif ($r['chamado_status'] === 'cancelado') {
+            $r['situacao'] = 'cancelado';
+        } elseif ($r['chamado_status'] === 'concluido') {
+            $r['situacao'] = ($r['chamado_concluido_em'] >= $ini && $r['chamado_concluido_em'] <= $fim) ? 'fechamento' : 'concluido_fora';
+        } else {
+            $r['situacao'] = 'a_faturar';
+        }
+        $r['considerado'] = $r['situacao'] === 'fechamento';
+    }
+    return $rows;
+}
+
+/**
+ * Agrupa os lançamentos do período em UMA linha por chamado, com o valor final.
+ * Valor final: aprovado vigente; se não houver, o pendente; se não houver, o último recusado.
+ */
+function orcamentos_por_chamado(array $lanc, string $ini, string $fim): array
+{
+    $grupos = [];
+    foreach ($lanc as $l) {
+        $grupos[(int)$l['chamado_id']][] = $l;
+    }
+    if (!$grupos) {
+        return [];
+    }
+    $ph = [];
+    $p = [];
+    foreach (array_keys($grupos) as $i => $id) {
+        $ph[] = ':g' . $i;
+        $p['g' . $i] = $id;
+    }
+    $chs = [];
+    foreach (q_all('SELECT c.*, s.nome AS setor_nome FROM chamados c JOIN setores s ON s.id = c.setor_id WHERE c.id IN (' . implode(',', $ph) . ')', $p) as $c) {
+        $chs[(int)$c['id']] = $c;
+    }
+    $linhas = [];
+    foreach ($grupos as $id => $ls) {
+        $c = $chs[$id];
+        $todos = orcamentos($id);   // histórico completo, em ordem
+        $pend = null;
+        $ultimoRecusado = null;
+        foreach ($todos as $o) {
+            if ($o['status'] === 'pendente') $pend = $o;
+            if ($o['status'] === 'recusado' && $o['tipo'] === 'orcamento') $ultimoRecusado = $o;
+        }
+        $temAprovado = $c['orc_valor'] !== null;
+        $valor = null;
+        $horas = null;
+        $origem = '';
+        if ($temAprovado) {
+            $valor = (float)$c['orc_valor'];
+            $horas = (float)$c['orc_horas'];
+            $origem = 'aprovado';
+        } elseif ($pend) {
+            $valor = (float)$pend['valor'];
+            $horas = (float)$pend['horas'];
+            $origem = 'pendente';
+        } elseif ($c['cobranca'] === 'manutencao') {
+            $valor = 0.0;
+            $origem = 'manutencao';
+        } elseif ($ultimoRecusado) {
+            $valor = (float)$ultimoRecusado['valor'];
+            $horas = (float)$ultimoRecusado['horas'];
+            $origem = 'recusado';
+        }
+
+        // Situação do chamado para o fechamento
+        if ($c['status'] === 'cancelado') {
+            $sit = ($origem === 'recusado') ? 'recusado_encerrado' : 'cancelado';
+        } elseif ($c['status'] === 'concluido') {
+            $noPeriodo = $c['concluido_em'] >= $ini && $c['concluido_em'] <= $fim;
+            $sit = !$noPeriodo ? 'concluido_fora' : ($temAprovado ? 'fechamento' : 'manutencao_ok');
+        } elseif ($pend) {
+            $sit = 'pendente';
+        } elseif ($temAprovado) {
+            $sit = 'a_faturar';
+        } elseif ($origem === 'recusado') {
+            $sit = 'recusado';
+        } else {
+            $sit = 'manutencao_andamento';
+        }
+        $linhas[] = [
+            'chamado'     => $c,
+            'cobranca'    => $c['cobranca'],
+            'valor'       => $valor,
+            'horas'       => $horas,
+            'origem'      => $origem,
+            'situacao'    => $sit,
+            'considerado' => $sit === 'fechamento',
+            'historico'   => $todos,
+            'pendente'    => $pend,
+        ];
+    }
+    usort($linhas, fn($a, $b) => (int)$a['chamado']['id'] <=> (int)$b['chamado']['id']);
+    return $linhas;
+}
+
+const SITUACAO_LANC = [
+    'fechamento'         => ['Considerado no fechamento', 'sit-ok'],
+    'a_faturar'          => ['A faturar – chamado em andamento', 'sit-faturar'],
+    'concluido_fora'     => ['Chamado concluído fora do período', 'sit-fora'],
+    'pendente'           => ['Aguardando aprovação', 'sit-pendente'],
+    'recusado'           => ['Recusado', 'sit-nao'],
+    'recusado_encerrado' => ['Recusado e chamado encerrado', 'sit-nao'],
+    'cancelado'          => ['Chamado cancelado', 'sit-nao'],
+    'manutencao_ok'      => ['Coberto pela manutenção (sem custo)', 'sit-fora'],
+    'manutencao_andamento' => ['Manutenção – em andamento', 'sit-fora'],
+];
+
+function situacao_badge(string $s): string
+{
+    [$rot, $cls] = SITUACAO_LANC[$s] ?? [$s, ''];
+    return '<span class="badge ' . $cls . '">' . e($rot) . '</span>';
+}
+
+/** Fechamento = valor aprovado vigente dos chamados CONCLUÍDOS no período */
+function fechamento_periodo(array $u, string $ini, string $fim, int $setor = 0): array
+{
+    $p = [];
+    $w = vis_where($u, $p);
+    if ($setor) {
+        $w .= ' AND c.setor_id = :fs';
+        $p['fs'] = $setor;
+    }
+    $r = q_one("SELECT COUNT(*) AS qtd, COALESCE(SUM(c.orc_valor), 0) AS valor, COALESCE(SUM(c.orc_horas), 0) AS horas
+                  FROM chamados c WHERE $w AND c.status = 'concluido' AND c.orc_valor IS NOT NULL AND c.concluido_em BETWEEN :fi AND :ff",
+        $p + ['fi' => $ini, 'ff' => $fim]);
+    return ['qtd' => (int)$r['qtd'], 'valor' => (float)$r['valor'], 'horas' => (float)$r['horas']];
+}
+
+/** A faturar = valor aprovado vigente dos chamados em andamento (foto de hoje) */
+function a_faturar(array $u, int $setor = 0): array
+{
+    $p = [];
+    $w = vis_where($u, $p);
+    if ($setor) {
+        $w .= ' AND c.setor_id = :afs';
+        $p['afs'] = $setor;
+    }
+    $r = q_one("SELECT COUNT(*) AS qtd, COALESCE(SUM(c.orc_valor), 0) AS valor FROM chamados c
+                 WHERE $w AND c.status NOT IN ('concluido','cancelado') AND c.orc_valor IS NOT NULL", $p);
+    return ['qtd' => (int)$r['qtd'], 'valor' => (float)$r['valor']];
 }

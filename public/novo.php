@@ -2,9 +2,13 @@
 declare(strict_types=1);
 require __DIR__ . '/../app/bootstrap.php';
 $u = exigir_login();
+if (!pode_abrir_chamado($u)) {
+    flash('aviso', 'A equipe da Baliza não abre chamados: eles são abertos pela Russi.');
+    redirect('chamados.php');
+}
 
 // Setores em que o usuário pode abrir chamado
-if (tem_perfil($u, 'admin', 'desenvolvedor')) {
+if (tem_perfil($u, 'admin')) {
     $setores = q_all('SELECT id, nome FROM setores WHERE ativo = 1 ORDER BY nome');
 } else {
     $ids = setores_do_usuario($u);

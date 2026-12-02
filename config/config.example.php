@@ -19,8 +19,13 @@ return [
 
     'timezone' => 'America/Sao_Paulo',
 
-    // true = mostra erros detalhados (só para testes!)
+    // true = mostra erros detalhados na tela. Só funciona em testes no próprio computador;
+    // no servidor os erros vão sempre para storage/logs/php-error.log. Em produção use false.
     'debug' => true,
+
+    // Sessão: sai sozinho após X minutos sem uso e, no máximo, após Y horas
+    'sessao_inatividade_min' => 120,
+    'sessao_maxima_horas'    => 12,
 
     // ---------------- BANCO DE DADOS ----------------
     // 'sqlite' para testar localmente | 'mysql' para a Hostinger

@@ -22,6 +22,9 @@ if (is_post()) {
     }
     if (!$erros) {
         q_update('usuarios', (int)$u['id'], $dados);
+        if (isset($dados['senha_hash'])) {
+            renovar_versao_sessao((int)$u['id']);   // encerra as outras sessões abertas
+        }
         flash('sucesso', 'Dados atualizados.');
         redirect(isset($dados['senha_hash']) ? 'index.php' : 'perfil.php');
     }

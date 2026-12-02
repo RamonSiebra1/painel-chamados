@@ -41,6 +41,9 @@ if (is_post()) {
         }
         if ($id) {
             q_update('usuarios', $id, $dados);
+            if ($senha !== '' || !$ativo) {
+                renovar_versao_sessao($id);   // senha redefinida ou usuário desativado: encerra as sessões dele
+            }
         } else {
             $dados['criado_em'] = agora();
             $id = q_insert('usuarios', $dados);
@@ -83,7 +86,7 @@ layout_inicio($id ? 'Editar usuário' : 'Novo usuário', 'usuarios');
   </div>
 
   <fieldset data-geridos>
-    <legend>Setores adicionais que este gestor acompanha</legend>
+    <legend>Setores adicionais em que este gestor aprova orçamentos, homologa e gerencia participantes <small class="muted">(ele vê os chamados de todos os setores)</small></legend>
     <div class="checks">
       <?php foreach ($setores as $s): ?><label class="check"><input type="checkbox" name="geridos[]" value="<?= (int)$s['id'] ?>" <?= in_array((int)$s['id'], $geridos, true) ? 'checked' : '' ?>> <?= e($s['nome']) ?></label><?php endforeach; ?>
     </div>

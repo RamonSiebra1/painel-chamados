@@ -49,8 +49,8 @@ layout_inicio('Usuários', 'usuarios');
   <h3>Perfis de acesso</h3>
   <ul class="lista-perfis">
     <li><strong>Administrador</strong> – controle total: usuários, setores, configurações, edita qualquer dado do chamado, aprova orçamentos, reabre e cancela.</li>
-    <li><strong>Gestor</strong> – vê os chamados dos setores que gere, aprova orçamentos, homologa, cancela e adiciona coautores/expectadores.</li>
-    <li><strong>Solicitante</strong> – abre chamados e vê os do próprio setor (e aqueles em que foi incluído como coautor/expectador).</li>
+    <li><strong>Gestor</strong> – vê os chamados e relatórios de todos os setores; nos setores que gere, aprova orçamentos, homologa, cancela e adiciona coautores/expectadores.</li>
+    <li><strong>Solicitante</strong> – abre chamados e vê os do próprio setor (e aqueles em que foi incluído como coautor/expectador). Não acessa relatórios.</li>
     <li><strong>Desenvolvedor (Baliza)</strong> – vê todos os chamados, responde, classifica (manutenção × orçamento) e conduz o desenvolvimento.</li>
   </ul>
   <p class="muted pequeno">Coautor e expectador são definidos dentro de cada chamado pelo gestor ou administrador.</p>

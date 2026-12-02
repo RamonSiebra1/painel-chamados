@@ -13,6 +13,7 @@ function icone(string $n): string
         'tipos'    => '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" fill="none" stroke="currentColor" stroke-width="2"/>',
         'config'   => '<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
         'sair'     => '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+        'sino'     => '<path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2zM10 20a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
         'clipe'    => '<path d="M20 11.5 12 19.5a5 5 0 0 1-7-7l8.5-8.5a3.5 3.5 0 0 1 5 5L10 17.5a2 2 0 0 1-3-3l7.5-7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
     ];
     return '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">' . ($p[$n] ?? '') . '</svg>';
@@ -35,7 +36,9 @@ function layout_inicio(string $titulo, string $ativo = ''): void
     if ($u) {
         $nav[] = ['index.php', 'Painel', 'painel', 'painel'];
         $nav[] = ['chamados.php', 'Chamados', 'lista', 'chamados'];
-        $nav[] = ['novo.php', 'Novo chamado', 'novo', 'novo'];
+        if (pode_abrir_chamado($u)) {
+            $nav[] = ['novo.php', 'Novo chamado', 'novo', 'novo'];
+        }
         if (tem_perfil($u, 'admin', 'gestor', 'desenvolvedor')) {
             $nav[] = ['relatorio.php', 'Relatórios', 'relat', 'relatorio'];
         }
@@ -77,11 +80,13 @@ function layout_inicio(string $titulo, string $ativo = ''): void
       <h1><?= e($titulo) ?></h1>
       <?php if ($u): ?>
       <div class="usuario">
+        <?php $naoLidos = avisos_nao_lidos((int)$u['id']); ?>
+        <a href="<?= e(url('notificacoes.php')) ?>" class="sino <?= $naoLidos ? 'tem' : '' ?>" title="Avisos" aria-label="Avisos<?= $naoLidos ? ' (' . $naoLidos . ' não lidos)' : '' ?>"><?= icone('sino') ?><?php if ($naoLidos): ?><span class="sino-num"><?= $naoLidos > 99 ? '99+' : $naoLidos ?></span><?php endif; ?></a>
         <a href="<?= e(url('perfil.php')) ?>" class="usuario-link" title="Meu perfil">
           <span class="avatar"><?= e(iniciais($u['nome'])) ?></span>
           <span class="usuario-info"><strong><?= e($u['nome']) ?></strong><small><?= e(PERFIS[$u['perfil']] ?? $u['perfil']) ?><?= $u['setor_nome'] ? ' · ' . e($u['setor_nome']) : '' ?></small></span>
         </a>
-        <a href="<?= e(url('logout.php')) ?>" class="sair" title="Sair"><?= icone('sair') ?></a>
+        <form method="post" action="<?= e(url('logout.php')) ?>" class="form-sair"><?= csrf_field() ?><button class="sair" title="Sair" aria-label="Sair"><?= icone('sair') ?></button></form>
       </div>
       <?php endif; ?>
     </header>

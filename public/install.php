@@ -11,7 +11,9 @@ $erroConexao = null;
 try {
     db();
 } catch (Throwable $e) {
-    $erroConexao = $e->getMessage();
+    // A mensagem técnica (usuário, host) só aparece em teste local; no servidor vai para o log.
+    app_log('php-error.log', 'Instalador – falha de conexão: ' . $e->getMessage());
+    $erroConexao = requisicao_local() ? $e->getMessage() : 'Detalhes gravados em storage/logs/php-error.log.';
 }
 
 $jaInstalado = is_file($lock) || (!$erroConexao && db_instalado() && (int)q_val('SELECT COUNT(*) FROM usuarios') > 0);
@@ -46,7 +48,7 @@ if (!$jaInstalado && !$erroConexao && is_post()) {
                 q_insert('tipos', ['nome' => $t, 'ativo' => 1]);
             }
         }
-        $padrao = ['email_ativo' => '1', 'email_comentarios' => '1', 'upload_max_mb' => '5'];
+        $padrao = ['db_versao' => (string)DB_VERSAO, 'email_ativo' => '1', 'email_comentarios' => '1', 'upload_max_mb' => '5'];
         foreach (SLA_PADRAO as $p => $h) {
             $padrao['sla_p' . $p] = (string)$h;
         }
@@ -60,7 +62,7 @@ if (!$jaInstalado && !$erroConexao && is_post()) {
             'perfil' => 'admin', 'setor_id' => null, 'ativo' => 1, 'trocar_senha' => 0, 'criado_em' => $ag,
         ]);
         @file_put_contents($lock, 'Instalado em ' . $ag);
-        flash('sucesso', 'Instalação concluída! Entre com o administrador criado.');
+        flash('sucesso', 'Instalação concluída! Entre com o administrador criado. Por segurança, apague o arquivo public/install.php do servidor.');
         redirect('login.php');
     }
 }
@@ -71,7 +73,7 @@ layout_simples_inicio('Instalação');
 <?php if ($erroConexao): ?>
   <div class="alerta alerta-erro"><strong>Não foi possível conectar ao banco de dados.</strong><br>Confira os dados em <code>config/config.php</code>.<br><small><?= e($erroConexao) ?></small></div>
 <?php elseif ($jaInstalado): ?>
-  <div class="alerta alerta-aviso">O sistema já está instalado.</div>
+  <div class="alerta alerta-aviso">O sistema já está instalado. Por segurança, apague o arquivo <code>public/install.php</code> do servidor.</div>
   <a class="btn btn-primario btn-bloco" href="<?= e(url('login.php')) ?>">Ir para o login</a>
 <?php else: ?>
   <p class="muted">Banco: <strong><?= e(strtoupper(db_driver())) ?></strong>. Crie o primeiro administrador do sistema.</p>

@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS usuarios (
   setor_id INTEGER NULL REFERENCES setores(id),
   ativo INTEGER NOT NULL DEFAULT 1,
   trocar_senha INTEGER NOT NULL DEFAULT 0,
+  sessao_versao INTEGER NOT NULL DEFAULT 0,
   ultimo_login TEXT NULL,
   criado_em TEXT NOT NULL
 );
@@ -50,15 +51,42 @@ CREATE TABLE IF NOT EXISTS chamados (
   orc_justificativa TEXT NULL,
   orc_decidido_por INTEGER NULL,
   orc_decidido_em TEXT NULL,
+  orc_pendente_valor REAL NULL,
   tempo_baliza_seg INTEGER NOT NULL DEFAULT 0,
   aguardando_desde TEXT NULL,
   primeira_resposta_em TEXT NULL,
   concluido_em TEXT NULL,
+  status_retorno TEXT NULL,
+  satisfacao_nota INTEGER NULL,
+  satisfacao_comentario TEXT NULL,
+  satisfacao_em TEXT NULL,
+  satisfacao_por INTEGER NULL,
   criado_em TEXT NOT NULL,
   atualizado_em TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_chamados_status ON chamados(status);
 CREATE INDEX IF NOT EXISTS idx_chamados_setor ON chamados(setor_id);
+
+CREATE TABLE IF NOT EXISTS chamado_orcamentos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chamado_id INTEGER NOT NULL REFERENCES chamados(id) ON DELETE CASCADE,
+  tipo TEXT NOT NULL,
+  modalidade TEXT NOT NULL DEFAULT 'inicial',
+  valor REAL NULL,
+  horas REAL NULL,
+  prazo TEXT NULL,
+  status TEXT NOT NULL,
+  valor_substituido REAL NULL,
+  observacao TEXT NULL,
+  justificativa TEXT NULL,
+  criado_por INTEGER NULL,
+  criado_em TEXT NOT NULL,
+  decidido_por INTEGER NULL,
+  decidido_em TEXT NULL,
+  substituido_por INTEGER NULL,
+  substituido_em TEXT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_orc_chamado ON chamado_orcamentos(chamado_id);
 
 CREATE TABLE IF NOT EXISTS chamado_participantes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -103,5 +131,38 @@ CREATE TABLE IF NOT EXISTS login_tentativas (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ip TEXT NOT NULL,
   email TEXT NULL,
+  criado_em TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS email_fila (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  destinatarios TEXT NOT NULL,
+  assunto TEXT NOT NULL,
+  html TEXT NOT NULL,
+  tentativas INTEGER NOT NULL DEFAULT 0,
+  proxima_tentativa TEXT NULL,
+  ultimo_erro TEXT NULL,
+  enviado_em TEXT NULL,
+  criado_em TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS notificacoes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+  chamado_id INTEGER NULL,
+  titulo TEXT NOT NULL,
+  texto TEXT NULL,
+  lida_em TEXT NULL,
+  criado_em TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notif_usuario ON notificacoes(usuario_id, lida_em);
+
+CREATE TABLE IF NOT EXISTS senha_tokens (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  ip TEXT NULL,
+  expira_em TEXT NOT NULL,
+  usado_em TEXT NULL,
   criado_em TEXT NOT NULL
 );

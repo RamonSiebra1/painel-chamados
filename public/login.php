@@ -5,6 +5,7 @@ require __DIR__ . '/../app/bootstrap.php';
 if (!db_instalado()) {
     redirect('install.php');
 }
+migrar_banco();
 if (usuario_atual()) {
     redirect('index.php');
 }
@@ -32,5 +33,5 @@ layout_simples_inicio('Entrar');
   <label>Senha<input type="password" name="senha" required autocomplete="current-password"></label>
   <button class="btn btn-primario btn-bloco">Entrar</button>
 </form>
-<p class="muted centro pequeno">Esqueceu a senha? Peça ao administrador para redefinir.</p>
+<p class="centro pequeno"><a href="<?= e(url('esqueci.php')) ?>">Esqueci minha senha</a></p>
 <?php layout_simples_fim();

@@ -102,7 +102,7 @@ layout_inicio('Chamados', 'chamados');
   <select name="prioridade"><option value="">Prioridade</option><?php foreach (PRIORIDADES as $p => $x): ?><option value="<?= $p ?>" <?= (int)$f['prioridade'] === $p ? 'selected' : '' ?>><?= e($x['nome']) ?></option><?php endforeach; ?></select>
   <select name="setor"><option value="">Setor</option><?php foreach ($setores as $s): ?><option value="<?= (int)$s['id'] ?>" <?= (int)$f['setor'] === (int)$s['id'] ? 'selected' : '' ?>><?= e($s['nome']) ?></option><?php endforeach; ?></select>
   <select name="tipo"><option value="">Tipo</option><?php foreach ($tipos as $t): ?><option value="<?= (int)$t['id'] ?>" <?= (int)$f['tipo'] === (int)$t['id'] ? 'selected' : '' ?>><?= e($t['nome']) ?></option><?php endforeach; ?></select>
-  <select name="cobranca"><option value="">Cobrança</option><option value="manutencao" <?= $f['cobranca'] === 'manutencao' ? 'selected' : '' ?>>Manutenção</option><option value="orcamento" <?= $f['cobranca'] === 'orcamento' ? 'selected' : '' ?>>Orçamento</option><option value="indefinida" <?= $f['cobranca'] === 'indefinida' ? 'selected' : '' ?>>A definir</option></select>
+  <select name="cobranca"><option value="">Cobrança</option><option value="manutencao" <?= $f['cobranca'] === 'manutencao' ? 'selected' : '' ?>>Manutenção</option><option value="orcamento" <?= $f['cobranca'] === 'orcamento' ? 'selected' : '' ?>>Orçamento</option><option value="misto" <?= $f['cobranca'] === 'misto' ? 'selected' : '' ?>>Manutenção + orçamento</option><option value="indefinida" <?= $f['cobranca'] === 'indefinida' ? 'selected' : '' ?>>A definir</option></select>
   <select name="responsavel"><option value="">Responsável</option><option value="nenhum" <?= $f['responsavel'] === 'nenhum' ? 'selected' : '' ?>>Sem responsável</option><?php foreach ($devs as $d): ?><option value="<?= (int)$d['id'] ?>" <?= (int)$f['responsavel'] === (int)$d['id'] ? 'selected' : '' ?>><?= e($d['nome']) ?></option><?php endforeach; ?></select>
   <label class="check"><input type="checkbox" name="atrasados" value="1" <?= $f['atrasados'] === '1' ? 'checked' : '' ?>> Atrasados</label>
   <label class="check"><input type="checkbox" name="meus" value="1" <?= $f['meus'] === '1' ? 'checked' : '' ?>> Só os meus</label>
@@ -111,7 +111,7 @@ layout_inicio('Chamados', 'chamados');
 </form>
 
 <div class="card sem-padding">
-  <div class="tabela-cab"><strong><?= $total ?></strong> chamado(s) · ordenados por prioridade e data limite <a class="btn btn-primario btn-pequeno" href="<?= e(url('novo.php')) ?>">+ Novo chamado</a></div>
+  <div class="tabela-cab"><strong><?= $total ?></strong> chamado(s) · ordenados por prioridade e data limite <?php if (pode_abrir_chamado($u)): ?><a class="btn btn-primario btn-pequeno" href="<?= e(url('novo.php')) ?>">+ Novo chamado</a><?php endif; ?></div>
   <div class="tabela-scroll">
   <table class="tabela">
     <thead><tr><th>#</th><th>Prioridade</th><th>Chamado</th><th>Setor</th><th>Status</th><th>Responsável</th><th>Data limite</th><th>Tempo c/ Baliza</th><th>Cobrança</th></tr></thead>
@@ -127,7 +127,7 @@ layout_inicio('Chamados', 'chamados');
         <td><?= e($r['responsavel_nome'] ?? '—') ?></td>
         <td><?= $r['data_limite'] ? fmt_data($r['data_limite']) : '<span class="muted">Indefinida</span>' ?><?= atrasado($r) ? ' <span class="badge badge-atraso">Atrasado</span>' : '' ?></td>
         <td><span class="tempo <?= $sla['classe'] ?>"><?= fmt_duracao($sla['seg']) ?></span></td>
-        <td><?= $r['cobranca'] === 'orcamento' ? fmt_moeda($r['orc_valor']) : ($r['cobranca'] === 'manutencao' ? '<span class="muted">Manutenção</span>' : '<span class="muted">—</span>') ?></td>
+        <td><?= cobranca_curta($r) ?></td>
       </tr>
     <?php endforeach; ?>
     </tbody>

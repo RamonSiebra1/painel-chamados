@@ -2,11 +2,11 @@
 declare(strict_types=1);
 require __DIR__ . '/../app/bootstrap.php';
 
-$_SESSION = [];
-if (ini_get('session.use_cookies')) {
-    $p = session_get_cookie_params();
-    setcookie(session_name(), '', time() - 42000, $p['path'], $p['domain'], $p['secure'], $p['httponly']);
+// Sair só por formulário (POST + código anti-falsificação): um link externo não desloga o usuário.
+if (!is_post()) {
+    redirect('index.php');
 }
-session_destroy();
-header('Location: ' . url('login.php'));
-exit;
+csrf_check();
+encerrar_sessao();
+flash('sucesso', 'Você saiu do sistema.');
+redirect('login.php');

@@ -9,6 +9,9 @@ declare(strict_types=1);
  */
 final class Mailer
 {
+    /** Mensagem do último erro de envio (usada pela fila) */
+    public static string $ultimoErro = '';
+
     /** @param string[] $destinatarios */
     public static function enviar(array $destinatarios, string $assunto, string $html): bool
     {
@@ -27,10 +30,16 @@ final class Mailer
                     mail($d, self::assunto($assunto), chunk_split(base64_encode($html)), $headers);
                 }
             } else {
-                app_log('mail.log', "PARA: " . implode(', ', $destinatarios) . "\nASSUNTO: $assunto\n" . strip_tags(str_replace(['<br>', '</p>', '</tr>'], "\n", $html)) . "\n" . str_repeat('-', 60));
+                preg_match_all('/href="([^"]+)"/', $html, $links);
+                app_log('mail.log', "PARA: " . implode(', ', $destinatarios) . "\nASSUNTO: $assunto\n"
+                    . html_entity_decode(strip_tags(str_replace(['<br>', '</p>', '</tr>'], "\n", $html)), ENT_QUOTES, 'UTF-8')
+                    . ($links[1] ? "\nLINKS: " . implode(' ', array_map(fn($l) => html_entity_decode($l, ENT_QUOTES, 'UTF-8'), $links[1])) : '')
+                    . "\n" . str_repeat('-', 60));
             }
+            self::$ultimoErro = '';
             return true;
         } catch (Throwable $e) {
+            self::$ultimoErro = $e->getMessage();
             app_log('mail-erros.log', $e->getMessage());
             return false;
         }
